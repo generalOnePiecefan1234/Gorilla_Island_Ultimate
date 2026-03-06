@@ -1,0 +1,452 @@
+```html id="gorillaUltimateGame"
+<!DOCTYPE html>
+<html>
+<head>
+<title>Gorilla Island ULTIMATE</title>
+<style>
+
+body{
+margin:0;
+overflow:hidden;
+font-family:Arial;
+background:#87CEEB;
+}
+
+canvas{
+display:block;
+margin:auto;
+background:#87CEEB;
+}
+
+#menu,#pause{
+position:absolute;
+top:50%;
+left:50%;
+transform:translate(-50%,-50%);
+text-align:center;
+}
+
+button{
+font-size:22px;
+padding:10px 25px;
+margin:10px;
+cursor:pointer;
+}
+
+</style>
+</head>
+
+<body>
+
+<div id="menu">
+<h1>🦍 Gorilla Island ULTIMATE</h1>
+<button onclick="startGame()">Start Game</button>
+<button onclick="showAchievements()">Achievements</button>
+</div>
+
+<div id="pause" style="display:none">
+<h2>Paused</h2>
+<button onclick="resume()">Resume</button>
+</div>
+
+<canvas id="game" width="1000" height="550"></canvas>
+
+<script>
+
+const canvas=document.getElementById("game")
+const ctx=canvas.getContext("2d")
+
+let state="menu"
+let cameraX=0
+let gravity=0.6
+let keys={}
+
+let islands=[]
+let lava=[]
+let bananas=[]
+let sparks=[]
+let clouds=[]
+
+let level=1
+let score=0
+
+let achievements={
+firstHit:false,
+bananaMaster:false,
+bossSlayer:false
+}
+
+if(localStorage.getItem("gorillaAchievements")){
+achievements=JSON.parse(localStorage.getItem("gorillaAchievements"))
+}
+
+document.addEventListener("keydown",e=>{
+
+keys[e.key.toLowerCase()]=true
+
+if(e.key==="Escape"){
+if(state==="game"){pause()}
+}
+
+})
+
+document.addEventListener("keyup",e=>keys[e.key.toLowerCase()]=false)
+
+function startGame(){
+
+document.getElementById("menu").style.display="none"
+
+loadLevel()
+
+state="game"
+
+}
+
+function pause(){
+
+state="pause"
+document.getElementById("pause").style.display="block"
+
+}
+
+function resume(){
+
+state="game"
+document.getElementById("pause").style.display="none"
+
+}
+
+let player1,player2,boss
+
+function loadLevel(){
+
+islands=[
+{x:0,y:420,w:400,h:40},
+{x:500,y:350,w:300,h:40},
+{x:900,y:420,w:350,h:40},
+{x:1350,y:360,w:250,h:40}
+]
+
+lava=[
+{x:300,y:520,w:400,h:40},
+{x:1100,y:520,w:300,h:40}
+]
+
+player1=createPlayer(100,"brown")
+player2=createPlayer(150,"blue")
+
+boss={
+x:1500,
+y:200,
+vx:0,
+vy:0,
+w:100,
+h:100,
+health:400,
+cooldown:0,
+onGround:false
+}
+
+clouds=[]
+
+for(let i=0;i<6;i++){
+clouds.push({
+x:Math.random()*2000,
+y:Math.random()*200,
+speed:0.2+Math.random()*0.5
+})
+}
+
+}
+
+function createPlayer(x,color){
+
+return{
+x:x,
+y:200,
+vx:0,
+vy:0,
+w:40,
+h:40,
+health:100,
+damage:1,
+speed:4,
+color:color,
+onGround:false,
+doubleJump:false,
+blocking:false
+}
+
+}
+
+function update(){
+
+if(state!=="game")return
+
+controlPlayer1()
+controlPlayer2()
+
+updatePhysics(player1)
+updatePhysics(player2)
+
+bossAI()
+
+checkIslands(player1)
+checkIslands(player2)
+checkIslands(boss)
+
+cameraX=player1.x-400
+
+lava.forEach(l=>{
+if(player1.y+player1.h>l.y) player1.health=0
+if(player2.y+player2.h>l.y) player2.health=0
+})
+
+if(player1.health<=0 && player2.health<=0){
+gameOver()
+}
+
+if(boss.health<=0){
+achievements.bossSlayer=true
+saveAchievements()
+alert("YOU DEFEATED THE BOSS!")
+state="menu"
+document.getElementById("menu").style.display="block"
+}
+
+}
+
+function controlPlayer1(){
+
+player1.vx=0
+
+if(keys["a"]) player1.vx=-player1.speed
+if(keys["d"]) player1.vx=player1.speed
+
+if(keys["w"] && player1.onGround){
+player1.vy=-12
+player1.doubleJump=false
+}
+
+if(keys["w"] && !player1.onGround && !player1.doubleJump){
+player1.vy=-10
+player1.doubleJump=true
+}
+
+if(keys[" "]){
+punch(player1)
+}
+
+player1.blocking=keys["s"]
+
+}
+
+function controlPlayer2(){
+
+player2.vx=0
+
+if(keys["arrowleft"]) player2.vx=-player2.speed
+if(keys["arrowright"]) player2.vx=player2.speed
+
+if(keys["arrowup"] && player2.onGround){
+player2.vy=-12
+player2.doubleJump=false
+}
+
+if(keys["arrowup"] && !player2.onGround && !player2.doubleJump){
+player2.vy=-10
+player2.doubleJump=true
+}
+
+if(keys["enter"]){
+punch(player2)
+}
+
+player2.blocking=keys["arrowdown"]
+
+}
+
+function punch(p){
+
+let dist=Math.abs(p.x-boss.x)
+
+if(dist<90){
+
+boss.health-=p.damage
+
+sparks.push({x:boss.x,y:boss.y,life:10})
+
+if(!achievements.firstHit){
+achievements.firstHit=true
+saveAchievements()
+}
+
+}
+
+}
+
+function bossAI(){
+
+boss.cooldown--
+
+boss.vx=(player1.x<boss.x?-1.5:1.5)
+
+if(Math.random()<0.01 && boss.onGround){
+boss.vy=-14
+}
+
+let dist=Math.abs(player1.x-boss.x)
+
+if(dist<120 && boss.cooldown<=0){
+
+player1.health-=6
+player2.health-=6
+
+boss.cooldown=120
+
+}
+
+updatePhysics(boss)
+
+}
+
+function updatePhysics(obj){
+
+obj.vy+=gravity
+obj.x+=obj.vx
+obj.y+=obj.vy
+
+}
+
+function checkIslands(char){
+
+char.onGround=false
+
+islands.forEach(i=>{
+
+if(
+char.x+char.w>i.x &&
+char.x<i.x+i.w &&
+char.y+char.h>i.y &&
+char.y+char.h<i.y+i.h+10 &&
+char.vy>=0
+){
+char.y=i.y-char.h
+char.vy=0
+char.onGround=true
+}
+
+})
+
+}
+
+function draw(){
+
+ctx.clearRect(0,0,canvas.width,canvas.height)
+
+ctx.save()
+
+ctx.translate(-cameraX,0)
+
+clouds.forEach(c=>{
+ctx.font="60px Arial"
+ctx.fillText("☁",c.x,c.y)
+})
+
+islands.forEach(i=>{
+ctx.fillStyle="#7a4a1f"
+ctx.fillRect(i.x,i.y,i.w,i.h)
+ctx.fillStyle="#3cb043"
+ctx.fillRect(i.x,i.y-10,i.w,10)
+})
+
+lava.forEach(l=>{
+ctx.fillStyle="red"
+ctx.fillRect(l.x,l.y,l.w,l.h)
+})
+
+drawGorilla(player1)
+drawGorilla(player2)
+drawGorilla(boss)
+
+sparks.forEach((s,i)=>{
+ctx.fillStyle="orange"
+ctx.beginPath()
+ctx.arc(s.x,s.y,5,0,Math.PI*2)
+ctx.fill()
+s.life--
+if(s.life<=0)sparks.splice(i,1)
+})
+
+ctx.restore()
+
+drawHealth(20,20,player1.health,"lime")
+drawHealth(20,50,player2.health,"cyan")
+drawHealth(750,20,boss.health/4,"purple")
+
+}
+
+function drawGorilla(g){
+
+ctx.fillStyle=g.color
+
+ctx.beginPath()
+ctx.arc(g.x+g.w/2,g.y+g.h/2,g.w/2,0,Math.PI*2)
+ctx.fill()
+
+ctx.fillRect(g.x+g.w*0.2,g.y+g.h*0.8,g.w*0.6,g.h*0.3)
+
+}
+
+function drawHealth(x,y,val,color){
+
+ctx.fillStyle="#444"
+ctx.fillRect(x,y,200,20)
+
+ctx.fillStyle=color
+ctx.fillRect(x,y,val*2,20)
+
+}
+
+function saveAchievements(){
+
+localStorage.setItem("gorillaAchievements",JSON.stringify(achievements))
+
+}
+
+function showAchievements(){
+
+alert(
+"Achievements:\n"+
+"First Hit: "+achievements.firstHit+"\n"+
+"Banana Master: "+achievements.bananaMaster+"\n"+
+"Boss Slayer: "+achievements.bossSlayer
+)
+
+}
+
+function gameOver(){
+
+alert("Game Over")
+
+state="menu"
+document.getElementById("menu").style.display="block"
+
+}
+
+function loop(){
+
+update()
+draw()
+
+requestAnimationFrame(loop)
+
+}
+
+loop()
+
+</script>
+
+</body>
+</html>
+```
